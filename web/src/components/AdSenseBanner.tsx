@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 
 declare global {
   interface Window {
-    adsbygoogle?: any[];
+    adsbygoogle?: any[] & { loaded?: boolean };
   }
 }
 
@@ -20,20 +20,50 @@ export const AdSenseBanner: React.FC<AdSenseBannerProps> = ({
   className = ''
 }) => {
   const adRef = useRef<HTMLModElement | null>(null);
-  const [adLoaded, setAdLoaded] = useState(false);
-  const [adBlocked, setAdBlocked] = useState(false);
+  const [adHidden, setAdHidden] = useState(false);
 
   useEffect(() => {
+    const insEl = adRef.current;
+    if (!insEl) return;
+
+    let observer: MutationObserver | null = null;
+    let checkTimer: ReturnType<typeof setTimeout> | null = null;
+
     try {
-      if (typeof window !== 'undefined') {
+      // Only push once per <ins> element
+      if (!insEl.getAttribute('data-adsbygoogle-status')) {
         (window.adsbygoogle = window.adsbygoogle || []).push({});
-        setAdLoaded(true);
       }
+
+      // Watch for AdSense marking the slot as unfilled or failing
+      observer = new MutationObserver(() => {
+        const status = insEl.getAttribute('data-ad-status');
+        if (status === 'unfilled') {
+          setAdHidden(true);
+        }
+      });
+      observer.observe(insEl, { attributes: true, attributeFilter: ['data-ad-status'] });
+
+      // Detect ad-blocker or blocked doubleclick frame after script settle
+      checkTimer = setTimeout(() => {
+        const status = insEl.getAttribute('data-ad-status');
+        const hasLoaded = window.adsbygoogle && (window.adsbygoogle as any).loaded === true;
+        if (status === 'unfilled' || (!hasLoaded && insEl.clientHeight < 20)) {
+          setAdHidden(true);
+        }
+      }, 3500);
     } catch (e) {
       console.warn('AdSense ad push notice:', e);
-      setAdBlocked(true);
+      setAdHidden(true);
     }
-  }, []);
+
+    return () => {
+      observer?.disconnect();
+      if (checkTimer) clearTimeout(checkTimer);
+    };
+  }, [slot]);
+
+  if (adHidden) return null;
 
   return (
     <div
@@ -65,4 +95,3 @@ export const AdSenseBanner: React.FC<AdSenseBannerProps> = ({
     </div>
   );
 };
-

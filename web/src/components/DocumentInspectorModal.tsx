@@ -7,6 +7,7 @@ import {
 import { DocumentEntity, KeyEntities } from '../types.ts';
 import { AdSenseBanner } from './AdSenseBanner.tsx';
 import { requestMediaFromPhone, auth } from '../firebase.ts';
+import { getFullBlob } from '../db/vaultDb.ts';
 
 interface Props {
   document: DocumentEntity | null;
@@ -32,13 +33,27 @@ export const DocumentInspectorModal: React.FC<Props> = ({
   const [fetchError, setFetchError] = useState<string | null>(null);
 
   useEffect(() => {
-    setResolvedImageUrl(document?.cloud_storage_url || null);
+    let active = true;
+    const initialUrl = document?.cloud_storage_url || document?.thumbnail_url || null;
+    setResolvedImageUrl(initialUrl);
     setFetchError(null);
     setFetchingFromPhone(false);
     setZoom(1);
     setShowRawOcr(false);
     setShowAddTagModal(false);
-  }, [document?.id, document?.cloud_storage_url]);
+
+    if (document?.id && (!document.cloud_storage_url || document.has_local_blob)) {
+      getFullBlob(document.id).then((blobUrl) => {
+        if (active && blobUrl) {
+          setResolvedImageUrl(blobUrl);
+        }
+      });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [document?.id, document?.cloud_storage_url, document?.thumbnail_url, document?.has_local_blob]);
 
   if (!document) return null;
 

@@ -1,19 +1,56 @@
-import React, { useState } from 'react';
-import { Search, Sparkles, FileText, ArrowRight, CheckCircle2, Clock } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Search, Sparkles, FileText, ArrowRight, Clock } from 'lucide-react';
 import { DocumentEntity } from '../types.ts';
 import { answerQueryWithGemini } from '../gemini.ts';
 import { AdSenseBanner } from './AdSenseBanner.tsx';
+import { getThumbBlob } from '../db/vaultDb.ts';
+
+const SEARCH_PAGE_SIZE = 50;
 
 interface Props {
   documents: DocumentEntity[];
+  isSyncing?: boolean;
   onSelectDocument: (doc: DocumentEntity) => void;
 }
 
-export const ConversationalSearch: React.FC<Props> = ({ documents, onSelectDocument }) => {
+const LazySearchThumb: React.FC<{ doc: DocumentEntity }> = ({ doc }) => {
+  const [src, setSrc] = useState<string | null>(doc.thumbnail_url || doc.cloud_storage_url || null);
+  useEffect(() => {
+    let active = true;
+    const direct = doc.thumbnail_url || doc.cloud_storage_url || null;
+    if (direct) {
+      setSrc(direct);
+    } else if (doc.has_local_thumb) {
+      getThumbBlob(doc.id).then((url) => {
+        if (active && url) setSrc(url);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [doc.id, doc.thumbnail_url, doc.cloud_storage_url, doc.has_local_thumb]);
+
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={doc.title}
+        loading="lazy"
+        decoding="async"
+        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+      />
+    );
+  }
+  return <FileText className="w-7 h-7 text-blue-400" />;
+};
+
+export const ConversationalSearch: React.FC<Props> = ({ documents, isSyncing = false, onSelectDocument }) => {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [aiAnswer, setAiAnswer] = useState<string | null>(null);
   const [matchedDocs, setMatchedDocs] = useState<DocumentEntity[]>([]);
+  const [visibleResults, setVisibleResults] = useState<number>(SEARCH_PAGE_SIZE);
+  const [searchedCount, setSearchedCount] = useState<number>(0);
 
   const exampleQueries = [
     "What medicine was prescribed for stomach relief?",
@@ -26,6 +63,7 @@ export const ConversationalSearch: React.FC<Props> = ({ documents, onSelectDocum
     if (!searchQuery.trim()) return;
     setLoading(true);
     setAiAnswer(null);
+    setSearchedCount(documents.length);
 
     // Filter documents locally across Latin and multi-script tokens
     const qLower = searchQuery.toLowerCase().trim();
@@ -38,6 +76,7 @@ export const ConversationalSearch: React.FC<Props> = ({ documents, onSelectDocum
 
     if (filtered.length > 0) {
       setMatchedDocs(filtered);
+      setVisibleResults(SEARCH_PAGE_SIZE);
       try {
         const answer = await answerQueryWithGemini(searchQuery, filtered);
         setAiAnswer(answer);
@@ -74,7 +113,9 @@ export const ConversationalSearch: React.FC<Props> = ({ documents, onSelectDocum
             <span className="text-xs font-bold text-white flex items-center space-x-1.5">
               <span>Remote Phone Smart Vault Connected</span>
               <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded-md font-mono">
-                LIVE SYNC ({documents.length} Docs)
+                {isSyncing
+                  ? `SYNCING (${documents.length.toLocaleString()} Docs)`
+                  : `LIVE SYNC (${documents.length.toLocaleString()} Docs)`}
               </span>
             </span>
             <p className="text-[11px] text-gray-400">Search all OCR text, prescriptions & bills indexed on your phone from any browser.</p>
@@ -154,9 +195,15 @@ export const ConversationalSearch: React.FC<Props> = ({ documents, onSelectDocum
       {aiAnswer && !loading && (
         <div className="relative overflow-hidden bg-gradient-to-br from-[#131D33] to-[#0E1526] border border-blue-500/40 rounded-2xl p-5 shadow-xl">
           <div className="absolute top-0 right-0 w-48 h-48 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="flex items-center space-x-2 text-cyan-400 text-xs font-bold uppercase tracking-wider mb-2">
-            <Sparkles className="w-4 h-4" />
-            <span>AI Answer</span>
+          <div className="flex items-center justify-between text-cyan-400 text-xs font-bold uppercase tracking-wider mb-2">
+            <div className="flex items-center space-x-2">
+              <Sparkles className="w-4 h-4" />
+              <span>AI Answer</span>
+            </div>
+            <span className="text-[10px] font-mono normal-case text-cyan-300/80 bg-cyan-950/60 border border-cyan-500/30 px-2 py-0.5 rounded-md">
+              Searched {searchedCount.toLocaleString()} indexed doc{searchedCount === 1 ? '' : 's'}
+              {isSyncing ? ' (more loading in background)' : ''}
+            </span>
           </div>
           <div className="text-sm md:text-base text-gray-100 leading-relaxed whitespace-pre-line font-normal">
             {aiAnswer}
@@ -173,22 +220,14 @@ export const ConversationalSearch: React.FC<Props> = ({ documents, onSelectDocum
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {matchedDocs.map((doc) => (
+            {matchedDocs.slice(0, visibleResults).map((doc) => (
               <div
                 key={doc.id}
                 onClick={() => onSelectDocument(doc)}
                 className="bg-[#111827] hover:bg-[#161F33] border border-gray-800 hover:border-blue-500/40 rounded-xl p-3.5 cursor-pointer transition-all flex space-x-3.5 items-center group"
               >
                 <div className="w-16 h-16 rounded-lg bg-gray-800 flex-shrink-0 overflow-hidden flex items-center justify-center border border-gray-700/50">
-                  {doc.cloud_storage_url ? (
-                    <img
-                      src={doc.cloud_storage_url}
-                      alt={doc.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                    />
-                  ) : (
-                    <FileText className="w-7 h-7 text-blue-400" />
-                  )}
+                  <LazySearchThumb doc={doc} />
                 </div>
 
                 <div className="flex-1 min-w-0">
@@ -213,6 +252,17 @@ export const ConversationalSearch: React.FC<Props> = ({ documents, onSelectDocum
               </div>
             ))}
           </div>
+
+          {visibleResults < matchedDocs.length && (
+            <div className="flex justify-center pt-2">
+              <button
+                onClick={() => setVisibleResults((prev) => Math.min(prev + SEARCH_PAGE_SIZE, matchedDocs.length))}
+                className="px-4 py-2 bg-[#1F2937] hover:bg-[#253245] border border-gray-700 text-xs font-semibold text-gray-200 rounded-xl transition-colors"
+              >
+                Load More Results ({visibleResults} of {matchedDocs.length})
+              </button>
+            </div>
+          )}
         </div>
       )}
 

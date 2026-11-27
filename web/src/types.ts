@@ -10,6 +10,9 @@ export interface DocumentEntity {
   id: string;
   file_hash: string;
   cloud_storage_url: string;
+  thumbnail_url?: string;
+  has_local_blob?: boolean;
+  has_local_thumb?: boolean;
   local_image_uri?: string;
   raw_ocr_text: string;
   title: string;

@@ -4,6 +4,8 @@ import {
   signInAnonymously, 
   GoogleAuthProvider, 
   signInWithPopup, 
+  signInWithRedirect,
+  getRedirectResult,
   onAuthStateChanged,
   User 
 } from 'firebase/auth';
@@ -15,7 +17,13 @@ import {
   deleteDoc, 
   onSnapshot, 
   query, 
-  orderBy 
+  orderBy,
+  limit,
+  startAfter,
+  getDocs,
+  QueryDocumentSnapshot,
+  QuerySnapshot,
+  DocumentData
 } from 'firebase/firestore';
 import { 
   getStorage, 
@@ -24,6 +32,15 @@ import {
   getDownloadURL 
 } from 'firebase/storage';
 import { DocumentEntity } from './types.ts';
+import {
+  getAllMetadata,
+  commitMetadataPage,
+  saveFullBlob,
+  stripHeavyBlobFromDoc,
+  deleteFromVaultDb,
+  yieldToMainThread,
+  SyncProgressState
+} from './db/vaultDb.ts';
 
 // Configured to match the user's Firebase project (webproject-58306)
 const firebaseConfig = {
@@ -39,70 +56,6 @@ const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
-
-// Initial international demo items (including English, Utility & Japanese receipt) for instant preview
-export const DEMO_DOCUMENTS: DocumentEntity[] = [
-  {
-    id: 'demo-rx-001',
-    file_hash: 'hash-demo-prescription-1',
-    cloud_storage_url: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=800&auto=format&fit=crop&q=80',
-    title: 'Prescription - Dr. Elena Vance (Metro Clinic)',
-    raw_ocr_text: 'DR. ELENA VANCE, MD\nMetro General Medical Center\nPatient: Jordan Smith | Date: 2026-11-04\nRx:\n1. Omeprazole 40mg - 1 capsule before breakfast (stomach relief)\n2. Amoxicillin 500mg - 1x twice daily for 5 days\n3. Acetaminophen 500mg as needed for pain\nConsultation fee: $95.00',
-    ai_summary: 'Prescription by Dr. Elena Vance for stomach acid relief and mild infection. Prescribed Omeprazole 40mg, Amoxicillin 500mg, and Acetaminophen 500mg.',
-    document_type: 'Medical Prescription',
-    key_entities_json: JSON.stringify({
-      doctor_name: 'Dr. Elena Vance',
-      medicines: ['Omeprazole 40mg', 'Amoxicillin 500mg', 'Acetaminophen 500mg'],
-      total_amount: 95,
-      vendor_or_hospital: 'Metro General Medical Center',
-      date: '2026-11-04'
-    }),
-    searchable_tags_json: JSON.stringify(['prescription', 'stomach', 'omeprazole', 'amoxicillin', 'medical']),
-    date_detected: '2026-11-04',
-    sync_status: 'SYNCED',
-    timestamp: Date.now() - 86400000 * 3
-  },
-  {
-    id: 'demo-bill-002',
-    file_hash: 'hash-demo-electric-bill-2',
-    cloud_storage_url: 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?w=800&auto=format&fit=crop&q=80',
-    title: 'Pacific Grid Electricity Bill - Oct 2026',
-    raw_ocr_text: 'PACIFIC GRID ENERGY STATEMENT\nAccount No: 0400018938210\nBilling Period: OCTOBER 2026\nUsage: 382 kWh\nTotal Amount Due: $148.20 USD\nDue Date: 2026-11-18',
-    ai_summary: 'Pacific Grid Energy residential electricity statement for October 2026. Total amount due is $148.20 USD (382 kWh).',
-    document_type: 'Utility Bill',
-    key_entities_json: JSON.stringify({
-      doctor_name: null,
-      medicines: [],
-      total_amount: 148.20,
-      vendor_or_hospital: 'Pacific Grid Energy',
-      date: '2026-10-28'
-    }),
-    searchable_tags_json: JSON.stringify(['electricity', 'utility bill', 'pacific grid', 'kwh', '148.20']),
-    date_detected: '2026-10-28',
-    sync_status: 'SYNCED',
-    timestamp: Date.now() - 86400000 * 7
-  },
-  {
-    id: 'demo-receipt-jp-003',
-    file_hash: 'hash-demo-japanese-receipt-3',
-    cloud_storage_url: 'https://images.unsplash.com/photo-1556742049-0a67c5574f73?w=800&auto=format&fit=crop&q=80',
-    title: '領収書 - 株式会社東京マーケット (Tokyo Market)',
-    raw_ocr_text: '領収書\n株式会社東京マーケット 渋谷店\n日付: 2026-11-08 19:42\n1. 有機緑茶 500ml x 6: ¥980\n2. コシヒカリ 5kg: ¥2,450\n3. オリーブオイル: ¥1,020\n小計: ¥4,450\n消費税 (10%): ¥400\n合計金額: ¥4,850',
-    ai_summary: 'Japanese grocery receipt (領収書) from Tokyo Market Shibuya (株式会社東京マーケット). Total paid is ¥4,850 JPY including consumption tax.',
-    document_type: 'Expense Receipt',
-    key_entities_json: JSON.stringify({
-      doctor_name: null,
-      medicines: [],
-      total_amount: 4850,
-      vendor_or_hospital: '株式会社東京マーケット (Tokyo Market)',
-      date: '2026-11-08'
-    }),
-    searchable_tags_json: JSON.stringify(['領収書', 'receipt', '東京マーケット', 'grocery', 'jpy', '4850']),
-    date_detected: '2026-11-08',
-    sync_status: 'SYNCED',
-    timestamp: Date.now() - 86400000 * 1
-  }
-];
 
 export const FUNCTIONS_BASE_URL = 'https://us-central1-webproject-58306.cloudfunctions.net';
 
@@ -133,6 +86,16 @@ export async function ensureAuthUser(): Promise<User | null> {
   }
 }
 
+export async function handleAuthRedirectResult(): Promise<User | null> {
+  try {
+    const res = await getRedirectResult(auth);
+    return res?.user || null;
+  } catch (e: any) {
+    console.warn('Auth redirect result notice:', e?.code || e?.message);
+    return null;
+  }
+}
+
 export async function loginWithGoogle(): Promise<User | null> {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
@@ -141,12 +104,28 @@ export async function loginWithGoogle(): Promise<User | null> {
     return res.user;
   } catch (e: any) {
     console.error('Google sign in error:', e);
-    if (e?.code === 'auth/unauthorized-domain') {
+    const code = e?.code || '';
+    if (
+      code === 'auth/internal-error' ||
+      code === 'auth/popup-blocked' ||
+      code === 'auth/cancelled-popup-request' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      try {
+        await signInWithRedirect(auth, provider);
+        return null;
+      } catch (redirectErr: any) {
+        console.error('Google redirect fallback error:', redirectErr);
+        alert(`Google Sign-In Notice [${redirectErr?.code || 'error'}]: ${redirectErr?.message || 'Unable to start Google Sign-In.'}`);
+        return null;
+      }
+    }
+    if (code === 'auth/unauthorized-domain') {
       alert("Firebase Domain Error: Please ensure 'docusnap.consultways.com' is saved in Firebase Console -> Authentication -> Settings -> Authorized Domains.");
-    } else if (e?.code === 'auth/operation-not-allowed') {
+    } else if (code === 'auth/operation-not-allowed') {
       alert("Firebase Setup Needed: Google Sign-in provider is disabled in Firebase! Go to Firebase Console -> Authentication -> Sign-in method -> Click Google -> Enable -> Choose Support Email -> Save.");
-    } else if (e?.code !== 'auth/popup-closed-by-user') {
-      alert(`Google Sign-In Notice [${e?.code || 'error'}]: ${e?.message || 'Authentication window closed or blocked.'}`);
+    } else if (code !== 'auth/popup-closed-by-user') {
+      alert(`Google Sign-In Notice [${code || 'error'}]: ${e?.message || 'Authentication window closed or blocked.'}`);
     }
     return null;
   }
@@ -162,50 +141,155 @@ export async function logoutUser(): Promise<void> {
 }
 
 export function subscribeToDocuments(
-  userId: string, 
-  onUpdate: (docs: DocumentEntity[]) => void
+  userId: string,
+  onUpdate: (docs: DocumentEntity[]) => void,
+  onProgress?: (progress: SyncProgressState) => void
 ) {
-  try {
-    const q = query(
-      collection(db, 'users', userId, 'documents'),
-      orderBy('timestamp', 'desc')
-    );
-    return onSnapshot(q, (snapshot) => {
-      const docs: DocumentEntity[] = [];
-      snapshot.forEach((d) => {
-        docs.push(d.data() as DocumentEntity);
-      });
-      onUpdate(docs);
-    }, (error) => {
-      console.warn('Firestore snapshot error with orderBy, trying basic collection query:', error);
-      try {
-        const simpleQ = collection(db, 'users', userId, 'documents');
-        return onSnapshot(simpleQ, (s2) => {
-          const docs: DocumentEntity[] = [];
-          s2.forEach((d) => {
-            docs.push(d.data() as DocumentEntity);
-          });
-          docs.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-          onUpdate(docs);
-        }, (err2) => {
-          console.error('Firestore simple collection query error:', err2);
-          onUpdate([]);
+  let cancelled = false;
+  let backfillStarted = false;
+  const docMap = new Map<string, DocumentEntity>();
+
+  const emitSorted = () => {
+    if (cancelled) return;
+    const list = Array.from(docMap.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    onUpdate(list);
+  };
+
+  // 1. Instant hydration from IndexedDB metadata cache (<50ms)
+  getAllMetadata(userId).then((cached) => {
+    if (cancelled || cached.length === 0) return;
+    for (const d of cached) {
+      docMap.set(d.id, d);
+    }
+    emitSorted();
+    onProgress?.({ isSyncing: true, syncedCount: docMap.size });
+  });
+
+  // 2. Non-blocking cursor-paginated background indexer for large vaults (e.g. 19,206+ docs)
+  const startBackgroundBackfill = async (initialCursor: QueryDocumentSnapshot<DocumentData>) => {
+    if (backfillStarted || cancelled) return;
+    backfillStarted = true;
+    onProgress?.({ isSyncing: true, syncedCount: docMap.size });
+
+    let cursor: QueryDocumentSnapshot<DocumentData> | null = initialCursor;
+    const PAGE_SIZE = 250;
+
+    try {
+      while (cursor && !cancelled) {
+        await yieldToMainThread(25);
+        if (cancelled) break;
+
+        const pageQuery = query(
+          collection(db, 'users', userId, 'documents'),
+          orderBy('timestamp', 'desc'),
+          startAfter(cursor),
+          limit(PAGE_SIZE)
+        );
+        const snap: QuerySnapshot<DocumentData> = await getDocs(pageQuery);
+        if (cancelled || snap.empty) {
+          cursor = null;
+          break;
+        }
+
+        const rawPage: DocumentEntity[] = [];
+        snap.forEach((d: QueryDocumentSnapshot<DocumentData>) => {
+          rawPage.push(d.data() as DocumentEntity);
         });
-      } catch {
-        onUpdate([]);
+
+        const lightPage = await commitMetadataPage(userId, rawPage);
+        for (const m of lightPage) {
+          docMap.set(m.id, m);
+        }
+
+        emitSorted();
+        onProgress?.({ isSyncing: snap.docs.length === PAGE_SIZE, syncedCount: docMap.size });
+
+        cursor = snap.docs.length === PAGE_SIZE ? snap.docs[snap.docs.length - 1] : null;
       }
-    });
+    } catch (err) {
+      console.warn('Background vault pagination notice:', err);
+    } finally {
+      if (!cancelled) {
+        onProgress?.({ isSyncing: false, syncedCount: docMap.size });
+      }
+    }
+  };
+
+  // 3. Lightweight real-time listener on the newest 50 docs for instant first paint & live updates
+  try {
+    const liveQuery = query(
+      collection(db, 'users', userId, 'documents'),
+      orderBy('timestamp', 'desc'),
+      limit(50)
+    );
+    const unsub = onSnapshot(
+      liveQuery,
+      async (snapshot) => {
+        if (cancelled) return;
+        const rawTop: DocumentEntity[] = [];
+        snapshot.forEach((d) => {
+          rawTop.push(d.data() as DocumentEntity);
+        });
+
+        const lightTop = await commitMetadataPage(userId, rawTop);
+        for (const m of lightTop) {
+          docMap.set(m.id, m);
+        }
+        emitSorted();
+
+        if (!backfillStarted) {
+          if (snapshot.docs.length === 50) {
+            onProgress?.({ isSyncing: true, syncedCount: docMap.size });
+            startBackgroundBackfill(snapshot.docs[snapshot.docs.length - 1]);
+          } else {
+            onProgress?.({ isSyncing: false, syncedCount: docMap.size });
+          }
+        }
+      },
+      (error) => {
+        console.warn('Firestore live query error, falling back to basic collection:', error);
+        try {
+          const simpleQ = query(collection(db, 'users', userId, 'documents'), limit(50));
+          return onSnapshot(simpleQ, async (s2) => {
+            if (cancelled) return;
+            const docs: DocumentEntity[] = [];
+            s2.forEach((d) => docs.push(d.data() as DocumentEntity));
+            const light = await commitMetadataPage(userId, docs);
+            for (const m of light) docMap.set(m.id, m);
+            emitSorted();
+            onProgress?.({ isSyncing: false, syncedCount: docMap.size });
+          });
+        } catch {
+          onProgress?.({ isSyncing: false, syncedCount: docMap.size });
+        }
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
   } catch (e) {
     console.warn('Firestore subscription fallback:', e);
-    onUpdate([]);
-    return () => {};
+    onProgress?.({ isSyncing: false, syncedCount: docMap.size });
+    return () => {
+      cancelled = true;
+    };
   }
 }
 
 export async function saveDocument(userId: string, document: DocumentEntity): Promise<void> {
+  const { meta, heavyBlobUrl, heavyThumbUrl } = stripHeavyBlobFromDoc(document);
+  if (heavyBlobUrl) {
+    await saveFullBlob(document.id, heavyBlobUrl);
+  }
+  if (heavyThumbUrl) {
+    await saveFullBlob(`thumb:${document.id}`, heavyThumbUrl);
+  }
+  await commitMetadataPage(userId, [meta]);
   try {
     const docRef = doc(db, 'users', userId, 'documents', document.id);
-    const savePromise = setDoc(docRef, document, { merge: true });
+    const savePromise = setDoc(docRef, meta, { merge: true });
     // 4-second timeout to prevent network stalls
     const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 4000));
     await Promise.race([savePromise, timeout]);
@@ -215,6 +299,7 @@ export async function saveDocument(userId: string, document: DocumentEntity): Pr
 }
 
 export async function deleteDocument(userId: string, documentId: string): Promise<void> {
+  await deleteFromVaultDb(documentId);
   try {
     const docRef = doc(db, 'users', userId, 'documents', documentId);
     await deleteDoc(docRef);

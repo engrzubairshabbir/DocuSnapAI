@@ -20,7 +20,7 @@ const VALID_ONE_TIME_SKUS: Record<string, number> = {
 };
 
 const GEMINI_ENDPOINT =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent";
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
 
 function applyCors(res: Response): void {
   res.set("Access-Control-Allow-Origin", "*");

@@ -13,7 +13,8 @@ import {
   subscribeToDocuments, 
   auth, 
   loginWithGoogle,
-  logoutUser
+  logoutUser,
+  handleAuthRedirectResult
 } from './firebase.ts';
 import { Sparkles, Folder, Cloud } from 'lucide-react';
 
@@ -26,9 +27,11 @@ export const App: React.FC = () => {
   const [isAnonymous, setIsAnonymous] = useState(true);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userPhotoUrl, setUserPhotoUrl] = useState<string | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
 
-  // 1. Maintain Firebase Auth session
+  // 1. Maintain Firebase Auth session (including OAuth redirect fallback)
   useEffect(() => {
+    handleAuthRedirectResult();
     const unsubAuth = auth.onAuthStateChanged((user) => {
       if (user) {
         setUserId(user.uid);
@@ -50,12 +53,18 @@ export const App: React.FC = () => {
     return () => unsubAuth();
   }, []);
 
-  // 2. Subscribe to real-time updates from Firestore whenever userId changes
+  // 2. Subscribe to non-blocking paginated Firestore sync whenever userId changes
   useEffect(() => {
     if (!userId) return;
-    const unsubscribe = subscribeToDocuments(userId, (updatedDocs) => {
-      setDocuments(updatedDocs);
-    });
+    const unsubscribe = subscribeToDocuments(
+      userId,
+      (updatedDocs) => {
+        setDocuments(updatedDocs);
+      },
+      (progress) => {
+        setIsSyncing(progress.isSyncing);
+      }
+    );
 
     return () => unsubscribe();
   }, [userId]);
@@ -95,6 +104,7 @@ export const App: React.FC = () => {
         {activeTab === 'search' && (
           <ConversationalSearch
             documents={documents}
+            isSyncing={isSyncing}
             onSelectDocument={(doc) => setSelectedDocument(doc)}
           />
         )}
@@ -102,6 +112,7 @@ export const App: React.FC = () => {
         {activeTab === 'vault' && (
           <SmartVault
             documents={documents}
+            isSyncing={isSyncing}
             onSelectDocument={(doc) => setSelectedDocument(doc)}
           />
         )}

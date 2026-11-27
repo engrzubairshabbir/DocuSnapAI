@@ -1,5 +1,5 @@
-import React, { useState, useRef } from 'react';
-import { X, Upload, Camera, Sparkles, FileText, CheckCircle2 } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { X, Upload, Camera, Sparkles, FileText, AlertCircle, RotateCcw } from 'lucide-react';
 import { analyzeDocumentWithGemini } from '../gemini.ts';
 import { uploadImageAndThumbnail, saveDocument } from '../firebase.ts';
 import { DocumentEntity } from '../types.ts';
@@ -17,15 +17,32 @@ export const UploadModal: React.FC<Props> = ({ userId, isOpen, onClose, onDocume
   const [isPdf, setIsPdf] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string>('');
+  const [ocrError, setOcrError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
   if (!isOpen) return null;
+
+  const clearSelection = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    setOcrError(null);
+    setStatusMessage('');
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
       setSelectedFile(file);
+      setOcrError(null);
       const isFilePdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
       setIsPdf(isFilePdf);
       if (isFilePdf) {
@@ -95,54 +112,94 @@ export const UploadModal: React.FC<Props> = ({ userId, isOpen, onClose, onDocume
   };
 
   /**
-   * Client-side HTML5 Canvas downscaling before network transfer.
+   * iOS-safe offscreen HTML5 Canvas pipeline:
+   * - Respects EXIF orientation via createImageBitmap({ imageOrientation: 'from-image' }) with Image fallback
+   * - Downscales high-res iPhone images to maxDim (1600px for OCR, 200px for thumbnails)
+   * - Compresses to JPEG (0.85 quality for OCR) and explicitly releases Canvas/Blob memory
    */
-  const downscaleImage = (
+  const downscaleImage = async (
     imageFile: File,
     maxDim: number,
     quality: number
   ): Promise<{ blob: Blob; dataUrl: string }> => {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => {
-        let width = img.width;
-        let height = img.height;
+    const canvas = document.createElement('canvas');
+    let objectUrl: string | null = null;
+    let bitmap: ImageBitmap | null = null;
 
-        if (width > height) {
-          if (width > maxDim) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          }
-        } else {
-          if (height > maxDim) {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
+    try {
+      let srcWidth = 0;
+      let srcHeight = 0;
+      let drawSource: CanvasImageSource | null = null;
+
+      if (typeof createImageBitmap === 'function') {
+        try {
+          bitmap = await createImageBitmap(imageFile, { imageOrientation: 'from-image' });
+          srcWidth = bitmap.width;
+          srcHeight = bitmap.height;
+          drawSource = bitmap;
+        } catch {
+          bitmap = null;
         }
+      }
 
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas context failed'));
-          return;
+      if (!drawSource) {
+        objectUrl = URL.createObjectURL(imageFile);
+        const img = new Image();
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error('Could not decode image format on this browser.'));
+          img.src = objectUrl!;
+        });
+        if (typeof img.decode === 'function') {
+          await img.decode().catch(() => {});
         }
+        srcWidth = img.naturalWidth || img.width;
+        srcHeight = img.naturalHeight || img.height;
+        drawSource = img;
+      }
 
-        ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+      let width = srcWidth;
+      let height = srcHeight;
+      if (width > height) {
+        if (width > maxDim) {
+          height = Math.max(1, Math.round((height * maxDim) / width));
+          width = maxDim;
+        }
+      } else if (height > maxDim) {
+        width = Math.max(1, Math.round((width * maxDim) / height));
+        height = maxDim;
+      }
+
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas 2D context unavailable');
+
+      // White background prevents transparent PNG/HEIC alpha turning black in JPEG
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(drawSource, 0, 0, width, height);
+
+      const dataUrl = canvas.toDataURL('image/jpeg', quality);
+      const blob = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob(
-          (blob) => {
-            if (blob) resolve({ blob, dataUrl });
-            else reject(new Error('Canvas blob conversion failed'));
-          },
+          (b) => (b ? resolve(b) : reject(new Error('Canvas blob conversion failed'))),
           'image/jpeg',
           quality
         );
-      };
-      img.onerror = reject;
-      img.src = URL.createObjectURL(imageFile);
-    });
+      });
+
+      return { blob, dataUrl };
+    } finally {
+      if (bitmap && typeof bitmap.close === 'function') {
+        bitmap.close();
+      }
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   };
 
   const handleUploadAndAnalyze = async () => {
@@ -150,13 +207,15 @@ export const UploadModal: React.FC<Props> = ({ userId, isOpen, onClose, onDocume
 
     try {
       setProcessing(true);
+      setOcrError(null);
       const isFilePdf = selectedFile.type === 'application/pdf' || selectedFile.name.toLowerCase().endsWith('.pdf');
       const docId = `web-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
       let fullBlob: Blob;
       let thumbBlob: Blob;
+      let thumbDataUrl = '';
       let base64Data: string;
-      const mimeType = isFilePdf ? 'application/pdf' : (selectedFile.type || 'image/jpeg');
+      const mimeType = isFilePdf ? 'application/pdf' : 'image/jpeg';
 
       if (isFilePdf) {
         setStatusMessage('Reading PDF Document...');
@@ -164,26 +223,33 @@ export const UploadModal: React.FC<Props> = ({ userId, isOpen, onClose, onDocume
         fullBlob = selectedFile;
         const thumb = await createDocumentThumbnail(selectedFile.name, true);
         thumbBlob = thumb.blob;
+        thumbDataUrl = thumb.dataUrl;
       } else {
-        setStatusMessage('Compressing image on-device...');
-        const full = await downscaleImage(selectedFile, 1600, 0.82);
-        const thumb = await downscaleImage(selectedFile, 400, 0.70);
+        setStatusMessage('Optimizing image for iOS/Web OCR...');
+        const full = await downscaleImage(selectedFile, 1600, 0.85);
+        const thumb = await downscaleImage(selectedFile, 200, 0.72);
         base64Data = full.dataUrl.split(',')[1];
         fullBlob = full.blob;
         thumbBlob = thumb.blob;
+        thumbDataUrl = thumb.dataUrl;
       }
 
-      setStatusMessage('Analyzing with Gemini Flash Multimodal AI...');
+      setStatusMessage('Extracting text with Gemini Vision AI...');
       const analysis = await analyzeDocumentWithGemini(base64Data, mimeType);
 
+      if (!analysis.raw_ocr?.trim() && !analysis.summary?.trim()) {
+        throw new Error('No readable text was detected in this document. Please try again with a clearer photo.');
+      }
+
       setStatusMessage('Syncing to Cloud Vault...');
-      const { fullUrl } = await uploadImageAndThumbnail(userId, docId, fullBlob, thumbBlob);
+      const { fullUrl, thumbUrl } = await uploadImageAndThumbnail(userId, docId, fullBlob, thumbBlob);
 
       setStatusMessage('Indexing in Smart Vault...');
       const newDoc: DocumentEntity = {
         id: docId,
         file_hash: `hash-${docId}`,
         cloud_storage_url: fullUrl,
+        thumbnail_url: thumbUrl || thumbDataUrl,
         raw_ocr_text: analysis.raw_ocr,
         title: analysis.title || selectedFile.name,
         ai_summary: analysis.summary,
@@ -200,13 +266,12 @@ export const UploadModal: React.FC<Props> = ({ userId, isOpen, onClose, onDocume
 
       await saveDocument(userId, newDoc);
       onDocumentAdded(newDoc);
+      clearSelection();
       onClose();
-    } catch (e) {
-      console.error('Document processing error:', e);
-      setStatusMessage('Upload completed with local vault index.');
-      setTimeout(() => {
-        onClose();
-      }, 1000);
+    } catch (e: any) {
+      console.error('Document OCR error:', e);
+      setOcrError(e?.message || 'OCR failed to extract text from this document. Please tap Retry OCR.');
+      setStatusMessage('');
     } finally {
       setProcessing(false);
     }
@@ -284,10 +349,7 @@ export const UploadModal: React.FC<Props> = ({ userId, isOpen, onClose, onDocume
                   </div>
                   {!processing && (
                     <button
-                      onClick={() => {
-                        setSelectedFile(null);
-                        setPreviewUrl(null);
-                      }}
+                      onClick={clearSelection}
                       className="p-1.5 rounded-full bg-black/60 text-gray-300 hover:text-white"
                     >
                       <X className="w-4 h-4" />
@@ -303,10 +365,7 @@ export const UploadModal: React.FC<Props> = ({ userId, isOpen, onClose, onDocume
                   />
                   {!processing && (
                     <button
-                      onClick={() => {
-                        setSelectedFile(null);
-                        setPreviewUrl(null);
-                      }}
+                      onClick={clearSelection}
                       className="absolute top-2 right-2 p-1.5 rounded-full bg-black/70 text-gray-300 hover:text-white"
                     >
                       <X className="w-4 h-4" />
@@ -321,6 +380,22 @@ export const UploadModal: React.FC<Props> = ({ userId, isOpen, onClose, onDocume
                     <Sparkles className="w-4 h-4 text-cyan-400" />
                   </div>
                   <span>{statusMessage}</span>
+                </div>
+              )}
+
+              {ocrError && !processing && (
+                <div className="bg-red-950/40 border border-red-500/40 rounded-xl p-3.5 flex items-start justify-between gap-3 text-xs text-red-200">
+                  <div className="flex items-start space-x-2">
+                    <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                    <span>{ocrError}</span>
+                  </div>
+                  <button
+                    onClick={handleUploadAndAnalyze}
+                    className="px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white rounded-lg font-semibold flex items-center space-x-1 whitespace-nowrap flex-shrink-0"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Retry OCR</span>
+                  </button>
                 </div>
               )}
             </div>

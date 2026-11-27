@@ -1,20 +1,82 @@
-import React, { useState, useMemo } from 'react';
-import { FileText, Filter, Pill, DollarSign, Calendar, Eye } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { FileText, Pill, Calendar, Eye, ChevronLeft, ChevronRight } from 'lucide-react';
 import { DocumentEntity, KeyEntities } from '../types.ts';
 import { AdSenseBanner } from './AdSenseBanner.tsx';
+import { getThumbBlob } from '../db/vaultDb.ts';
+
+const PAGE_SIZE = 50;
 
 interface Props {
   documents: DocumentEntity[];
+  isSyncing?: boolean;
   onSelectDocument: (doc: DocumentEntity) => void;
 }
 
-export const SmartVault: React.FC<Props> = ({ documents, onSelectDocument }) => {
+const LazyVaultThumb: React.FC<{ doc: DocumentEntity }> = ({ doc }) => {
+  const [thumbSrc, setThumbSrc] = useState<string | null>(doc.thumbnail_url || doc.cloud_storage_url || null);
+
+  useEffect(() => {
+    let active = true;
+    const direct = doc.thumbnail_url || doc.cloud_storage_url || null;
+    if (direct) {
+      setThumbSrc(direct);
+    } else if (doc.has_local_thumb) {
+      getThumbBlob(doc.id).then((url) => {
+        if (active && url) setThumbSrc(url);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [doc.id, doc.thumbnail_url, doc.cloud_storage_url, doc.has_local_thumb]);
+
+  const isPdfDoc =
+    doc.document_type === 'PDF Document' ||
+    doc.title?.toLowerCase().endsWith('.pdf') ||
+    thumbSrc?.toLowerCase().includes('.pdf') ||
+    thumbSrc?.startsWith('data:application/pdf');
+
+  if (isPdfDoc && thumbSrc?.startsWith('data:application/pdf')) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-red-950/40 via-[#111827] to-red-950/20 p-4 text-center">
+        <div className="w-12 h-12 rounded-xl bg-red-500/20 border border-red-500/40 flex items-center justify-center mb-2">
+          <FileText className="w-6 h-6 text-red-400" />
+        </div>
+        <span className="text-xs font-bold text-gray-200 line-clamp-1">{doc.title}</span>
+        <span className="text-[10px] text-red-400 font-mono mt-0.5">PDF Document</span>
+      </div>
+    );
+  }
+
+  if (thumbSrc) {
+    return (
+      <img
+        src={thumbSrc}
+        alt={doc.title}
+        loading="lazy"
+        decoding="async"
+        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+      />
+    );
+  }
+
+  return (
+    <div className="w-full h-full flex items-center justify-center bg-gray-800/80">
+      <FileText className="w-10 h-10 text-gray-600" />
+    </div>
+  );
+};
+
+export const SmartVault: React.FC<Props> = ({ documents, isSyncing = false, onSelectDocument }) => {
   const [selectedCat, setSelectedCat] = useState<string>('All');
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const categories = ['All', 'Medical', 'Receipts', 'Utility', 'Bank'];
 
+  // Search/filter across 100% of synced documents regardless of UI pagination
   const filteredDocs = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
     return documents.filter((doc) => {
       const matchCat =
         selectedCat === 'All' ||
@@ -23,15 +85,36 @@ export const SmartVault: React.FC<Props> = ({ documents, onSelectDocument }) => 
         (selectedCat === 'Utility' && doc.document_type === 'Utility Bill') ||
         (selectedCat === 'Bank' && doc.document_type === 'Bank Slip');
 
-      const matchSearch =
-        !searchTerm ||
-        doc.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        doc.ai_summary.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        doc.key_entities_json.toLowerCase().includes(searchTerm.toLowerCase());
+      if (!matchCat) return false;
+      if (!q) return true;
 
-      return matchCat && matchSearch;
+      return (
+        doc.title?.toLowerCase().includes(q) ||
+        doc.ai_summary?.toLowerCase().includes(q) ||
+        doc.raw_ocr_text?.toLowerCase().includes(q) ||
+        doc.searchable_tags_json?.toLowerCase().includes(q) ||
+        doc.key_entities_json?.toLowerCase().includes(q)
+      );
     });
   }, [documents, selectedCat, searchTerm]);
+
+  // Reset to page 1 when category or search changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedCat, searchTerm]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredDocs.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIdx = (safePage - 1) * PAGE_SIZE;
+  const visibleDocs = useMemo(
+    () => filteredDocs.slice(startIdx, startIdx + PAGE_SIZE),
+    [filteredDocs, startIdx]
+  );
+
+  const goToPage = (page: number) => {
+    setCurrentPage(Math.max(1, Math.min(page, totalPages)));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   return (
     <div className="space-y-5">
@@ -65,6 +148,27 @@ export const SmartVault: React.FC<Props> = ({ documents, onSelectDocument }) => 
         />
       </div>
 
+      {/* Status / Sync Info Bar */}
+      {(isSyncing || filteredDocs.length > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400 bg-[#111827]/60 border border-gray-800/80 rounded-xl px-3.5 py-2">
+          <span>
+            Showing <strong className="text-white">{filteredDocs.length === 0 ? 0 : startIdx + 1}–{Math.min(startIdx + PAGE_SIZE, filteredDocs.length)}</strong> of{' '}
+            <strong className="text-white">{filteredDocs.length.toLocaleString()}</strong>{' '}
+            {searchTerm.trim() ? 'matching ' : ''}documents
+            {isSyncing && (
+              <span className="ml-2 text-cyan-400 font-medium">
+                (Syncing remaining vault in background: {documents.length.toLocaleString()} indexed...)
+              </span>
+            )}
+          </span>
+          {totalPages > 1 && (
+            <span className="text-gray-500 font-mono">
+              Page {safePage} / {totalPages}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Grid of Documents */}
       {filteredDocs.length === 0 ? (
         <div className="text-center py-16 bg-[#111827]/40 border border-gray-800 rounded-2xl">
@@ -74,7 +178,7 @@ export const SmartVault: React.FC<Props> = ({ documents, onSelectDocument }) => 
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredDocs.map((doc) => {
+          {visibleDocs.map((doc) => {
             let entities: KeyEntities = {
               doctor_name: null,
               medicines: [],
@@ -88,10 +192,11 @@ export const SmartVault: React.FC<Props> = ({ documents, onSelectDocument }) => 
               // Ignore
             }
 
+            const previewSrc = doc.thumbnail_url || doc.cloud_storage_url;
             const isPdfDoc = doc.document_type === 'PDF Document' ||
               doc.title?.toLowerCase().endsWith('.pdf') ||
-              doc.cloud_storage_url?.toLowerCase().includes('.pdf') ||
-              doc.cloud_storage_url?.startsWith('data:application/pdf');
+              previewSrc?.toLowerCase().includes('.pdf') ||
+              previewSrc?.startsWith('data:application/pdf');
 
             return (
               <div
@@ -101,25 +206,7 @@ export const SmartVault: React.FC<Props> = ({ documents, onSelectDocument }) => 
               >
                 {/* Image / PDF Banner */}
                 <div className="relative h-44 bg-gray-900 overflow-hidden">
-                  {isPdfDoc && doc.cloud_storage_url?.startsWith('data:application/pdf') ? (
-                    <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-red-950/40 via-[#111827] to-red-950/20 p-4 text-center">
-                      <div className="w-12 h-12 rounded-xl bg-red-500/20 border border-red-500/40 flex items-center justify-center mb-2">
-                        <FileText className="w-6 h-6 text-red-400" />
-                      </div>
-                      <span className="text-xs font-bold text-gray-200 line-clamp-1">{doc.title}</span>
-                      <span className="text-[10px] text-red-400 font-mono mt-0.5">PDF Document</span>
-                    </div>
-                  ) : doc.cloud_storage_url ? (
-                    <img
-                      src={doc.cloud_storage_url}
-                      alt={doc.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center bg-gray-800/80">
-                      <FileText className="w-10 h-10 text-gray-600" />
-                    </div>
-                  )}
+                  <LazyVaultThumb doc={doc} />
 
                   <div className="absolute top-2.5 left-2.5 flex items-center space-x-1">
                     {isPdfDoc && (
@@ -185,6 +272,30 @@ export const SmartVault: React.FC<Props> = ({ documents, onSelectDocument }) => 
               </div>
             );
           })}
+        </div>
+      )}
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-center gap-3 py-4">
+          <button
+            onClick={() => goToPage(safePage - 1)}
+            disabled={safePage <= 1}
+            className="px-4 py-2 bg-[#1F2937] hover:bg-[#253245] disabled:opacity-40 border border-gray-700 text-xs font-semibold text-gray-200 rounded-xl flex items-center space-x-1 transition-colors"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            <span>Previous 50</span>
+          </button>
+          <span className="text-xs text-gray-300 font-mono px-2">
+            Page {safePage} of {totalPages}
+          </span>
+          <button
+            onClick={() => goToPage(safePage + 1)}
+            disabled={safePage >= totalPages}
+            className="px-4 py-2 bg-[#1F2937] hover:bg-[#253245] disabled:opacity-40 border border-gray-700 text-xs font-semibold text-gray-200 rounded-xl flex items-center space-x-1 transition-colors"
+          >
+            <span>Next 50</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
       )}
 
