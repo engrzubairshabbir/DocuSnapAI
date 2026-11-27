@@ -1,15 +1,30 @@
 import React from 'react';
-import { Cloud, Smartphone, Monitor, ShieldCheck, CheckCircle2, RefreshCw, LogIn } from 'lucide-react';
+import { Cloud, Smartphone, Monitor, ShieldCheck, CheckCircle2, LogIn, LogOut } from 'lucide-react';
 import { loginWithGoogle } from '../firebase.ts';
 
 interface Props {
   userId: string;
   isAnonymous: boolean;
   userEmail?: string | null;
+  userDisplayName?: string | null;
+  userPhotoUrl?: string | null;
   totalDocs: number;
+  quotaMaxDocs?: number | null;
+  activeTier?: string | null;
+  onLogout?: () => void;
 }
 
-export const CloudSyncView: React.FC<Props> = ({ userId, isAnonymous, userEmail, totalDocs }) => {
+export const CloudSyncView: React.FC<Props> = ({
+  userId,
+  isAnonymous,
+  userEmail,
+  userDisplayName,
+  userPhotoUrl,
+  totalDocs,
+  quotaMaxDocs,
+  activeTier,
+  onLogout
+}) => {
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       {/* Overview Card */}
@@ -26,19 +41,31 @@ export const CloudSyncView: React.FC<Props> = ({ userId, isAnonymous, userEmail,
 
         <div className="grid grid-cols-2 gap-3 pt-2">
           <div className="bg-[#1F2937]/70 p-4 rounded-2xl border border-gray-700/60">
-            <span className="text-[11px] text-gray-400 block mb-1">Indexed Vault Items</span>
-            <span className="text-2xl font-bold text-white">{totalDocs}</span>
+            <span className="text-[11px] text-gray-400 block mb-1">
+              Indexed Vault Items{activeTier ? ` (${activeTier})` : ''}
+            </span>
+            <span className="text-2xl font-bold text-white">
+              {totalDocs.toLocaleString()}
+              {quotaMaxDocs ? (
+                <span className="text-xs font-normal text-cyan-400 ml-1">
+                  / {quotaMaxDocs.toLocaleString()} quota
+                </span>
+              ) : null}
+            </span>
           </div>
 
           <div className="bg-[#1F2937]/70 p-4 rounded-2xl border border-gray-700/60">
             <span className="text-[11px] text-gray-400 block mb-1">Auth Identity</span>
             <span className="text-xs font-semibold text-emerald-400 truncate block">
-              {isAnonymous ? `Anonymous (${userId.slice(0, 8)}...)` : userEmail || 'Authenticated'}
+              {isAnonymous ? `Anonymous (${userId.slice(0, 8)}...)` : (userDisplayName || userEmail || 'Authenticated')}
             </span>
+            {!isAnonymous && userEmail && (
+              <span className="text-[10px] text-gray-400 truncate block mt-0.5">{userEmail}</span>
+            )}
           </div>
         </div>
 
-        {isAnonymous && (
+        {isAnonymous ? (
           <div className="bg-[#161F33] p-4 rounded-2xl border border-blue-500/30 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="text-xs text-gray-300">
               <span className="font-semibold text-white block">Sign in with Google to Link Devices</span>
@@ -51,6 +78,36 @@ export const CloudSyncView: React.FC<Props> = ({ userId, isAnonymous, userEmail,
               <LogIn className="w-3.5 h-3.5" />
               <span>Link Google</span>
             </button>
+          </div>
+        ) : (
+          <div className="bg-[#161F33] p-4 rounded-2xl border border-emerald-500/30 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex items-center space-x-3">
+              {userPhotoUrl ? (
+                <img
+                  src={userPhotoUrl}
+                  alt={userDisplayName || 'Google User'}
+                  className="w-10 h-10 rounded-full object-cover border-2 border-emerald-400"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-10 h-10 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center border-2 border-emerald-400">
+                  {(userDisplayName || userEmail || 'U')[0].toUpperCase()}
+                </div>
+              )}
+              <div className="text-xs">
+                <span className="font-bold text-white block">{userDisplayName || 'Connected Account'}</span>
+                <span className="text-emerald-400">{userEmail}</span>
+              </div>
+            </div>
+            {onLogout && (
+              <button
+                onClick={onLogout}
+                className="px-4 py-2 bg-red-500/15 hover:bg-red-500/30 border border-red-500/40 text-red-200 rounded-xl text-xs font-semibold flex items-center space-x-1.5 whitespace-nowrap transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Logout</span>
+              </button>
+            )}
           </div>
         )}
       </div>

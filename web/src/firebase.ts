@@ -59,6 +59,37 @@ export const storage = getStorage(app);
 
 export const FUNCTIONS_BASE_URL = 'https://us-central1-webproject-58306.cloudfunctions.net';
 
+export interface UserQuotaInfo {
+  quotaMaxDocs: number | null;
+  activeTier: string | null;
+}
+
+export function subscribeToUserQuota(
+  userId: string,
+  onQuota: (info: UserQuotaInfo) => void
+) {
+  try {
+    const userRef = doc(db, 'users', userId);
+    return onSnapshot(
+      userRef,
+      (snap) => {
+        if (!snap.exists()) {
+          onQuota({ quotaMaxDocs: null, activeTier: null });
+          return;
+        }
+        const data = snap.data();
+        onQuota({
+          quotaMaxDocs: typeof data?.quotaMaxDocs === 'number' ? data.quotaMaxDocs : null,
+          activeTier: typeof data?.activeTier === 'string' ? data.activeTier : null
+        });
+      },
+      () => onQuota({ quotaMaxDocs: null, activeTier: null })
+    );
+  } catch {
+    return () => {};
+  }
+}
+
 export async function getWalletBalanceCents(): Promise<number> {
   try {
     const user = await ensureAuthUser();

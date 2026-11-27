@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -28,10 +29,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.docusnap.ai.billing.OneTimeSku
 import com.docusnap.ai.billing.SubscriptionTier
 import com.docusnap.ai.i18n.AppLanguage
@@ -56,6 +62,25 @@ fun SettingsScreen(
     val scanProgress by viewModel.scanProgress.collectAsState()
 
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var signInSuccessInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val photoUrlStr = currentUser?.photoUrl?.toString()
+    var profileBitmap by remember(photoUrlStr) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(photoUrlStr) {
+        if (!photoUrlStr.isNullOrBlank()) {
+            profileBitmap = withContext(Dispatchers.IO) {
+                try {
+                    java.net.URL(photoUrlStr).openStream().use { stream ->
+                        android.graphics.BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        } else {
+            profileBitmap = null
+        }
+    }
 
     var isBatteryIgnored by remember {
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -73,9 +98,12 @@ fun SettingsScreen(
                 if (!idToken.isNullOrBlank()) {
                     viewModel.signInWithGoogleToken(idToken) { success, errorMsg ->
                         if (success) {
-                            Toast.makeText(context, "Welcome ${account.displayName ?: account.email}! Web sync active.", Toast.LENGTH_LONG).show()
+                            signInSuccessInfo = Pair(
+                                account.displayName ?: "Google User",
+                                account.email ?: ""
+                            )
                         } else {
-                            Toast.makeText(context, "Sign-in notice: $errorMsg", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Sign-in notice: $errorMsg", Toast.LENGTH_LONG).show()
                         }
                     }
                 } else {
@@ -85,6 +113,61 @@ fun SettingsScreen(
                 Toast.makeText(context, "Sign-In: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    if (signInSuccessInfo != null) {
+        AlertDialog(
+            onDismissRequest = { signInSuccessInfo = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = AccentEmerald,
+                    modifier = Modifier.size(36.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Signed In Successfully!",
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = signInSuccessInfo!!.first,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp
+                    )
+                    if (signInSuccessInfo!!.second.isNotBlank()) {
+                        Text(
+                            text = signInSuccessInfo!!.second,
+                            color = AccentCyan,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Your Smart Vault (up to ${effectiveMaxDocs} documents per your plan) is now syncing automatically with docusnap.consultways.com.",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { signInSuccessInfo = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentEmerald)
+                ) {
+                    Text("Got it", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            },
+            containerColor = SurfaceDark
+        )
     }
 
     if (showLanguageDialog) {
@@ -202,23 +285,46 @@ fun SettingsScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(50.dp)
                             .clip(CircleShape)
                             .background(if (currentUser != null && !currentUser!!.isAnonymous) AccentEmerald.copy(alpha = 0.2f) else AccentBlue.copy(alpha = 0.2f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = if (currentUser != null && !currentUser!!.isAnonymous) Icons.Default.CheckCircle else Icons.Default.AccountCircle,
-                            contentDescription = null,
-                            tint = if (currentUser != null && !currentUser!!.isAnonymous) AccentEmerald else AccentBlue,
-                            modifier = Modifier.size(28.dp)
-                        )
+                        if (profileBitmap != null && currentUser != null && !currentUser!!.isAnonymous) {
+                            Image(
+                                bitmap = profileBitmap!!,
+                                contentDescription = "Profile Photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                            )
+                        } else if (currentUser != null && !currentUser!!.isAnonymous) {
+                            val initial = (currentUser?.displayName?.firstOrNull()
+                                ?: currentUser?.email?.firstOrNull()
+                                ?: 'U').uppercaseChar()
+                            Text(
+                                text = initial.toString(),
+                                color = AccentEmerald,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.AccountCircle,
+                                contentDescription = null,
+                                tint = AccentBlue,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = if (currentUser != null && !currentUser!!.isAnonymous) "Google Account Connected" else "Link Google Account",
+                                text = if (currentUser != null && !currentUser!!.isAnonymous) {
+                                    currentUser!!.displayName?.takeIf { it.isNotBlank() } ?: "Google Account Connected"
+                                } else {
+                                    "Link Google Account"
+                                },
                                 color = TextPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp
@@ -309,13 +415,15 @@ fun SettingsScreen(
                         OutlinedButton(
                             onClick = {
                                 viewModel.signOut()
-                                Toast.makeText(context, "Signed out of Google account", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Logged out of Google account", Toast.LENGTH_SHORT).show()
                             },
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF87171).copy(alpha = 0.5f)),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Sign Out", color = TextSecondary, fontSize = 12.sp)
+                            Icon(imageVector = Icons.Default.Logout, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Log Out", color = Color(0xFFF87171), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                         }
                         Button(
                             onClick = {

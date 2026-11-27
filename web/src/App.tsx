@@ -11,12 +11,14 @@ import { DocumentEntity } from './types.ts';
 import { 
   ensureAuthUser, 
   subscribeToDocuments, 
+  subscribeToUserQuota,
+  UserQuotaInfo,
   auth, 
   loginWithGoogle,
   logoutUser,
   handleAuthRedirectResult
 } from './firebase.ts';
-import { Sparkles, Folder, Cloud } from 'lucide-react';
+import { Sparkles, Folder, Cloud, CheckCircle2, X } from 'lucide-react';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'search' | 'vault' | 'sync'>('search');
@@ -26,17 +28,28 @@ export const App: React.FC = () => {
   const [userId, setUserId] = useState<string>('');
   const [isAnonymous, setIsAnonymous] = useState(true);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userDisplayName, setUserDisplayName] = useState<string | null>(null);
   const [userPhotoUrl, setUserPhotoUrl] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [quotaInfo, setQuotaInfo] = useState<UserQuotaInfo>({ quotaMaxDocs: null, activeTier: null });
+  const [signInWelcome, setSignInWelcome] = useState<{ name: string; email: string } | null>(null);
 
   // 1. Maintain Firebase Auth session (including OAuth redirect fallback)
   useEffect(() => {
-    handleAuthRedirectResult();
+    handleAuthRedirectResult().then((redirectUser) => {
+      if (redirectUser && !redirectUser.isAnonymous) {
+        setSignInWelcome({
+          name: redirectUser.displayName || 'Google User',
+          email: redirectUser.email || ''
+        });
+      }
+    });
     const unsubAuth = auth.onAuthStateChanged((user) => {
       if (user) {
         setUserId(user.uid);
         setIsAnonymous(user.isAnonymous);
         setUserEmail(user.email);
+        setUserDisplayName(user.displayName);
         setUserPhotoUrl(user.photoURL);
       } else {
         ensureAuthUser().then((anon) => {
@@ -44,6 +57,7 @@ export const App: React.FC = () => {
             setUserId(anon.uid);
             setIsAnonymous(anon.isAnonymous);
             setUserEmail(anon.email);
+            setUserDisplayName(anon.displayName);
             setUserPhotoUrl(anon.photoURL);
           }
         });
@@ -53,7 +67,7 @@ export const App: React.FC = () => {
     return () => unsubAuth();
   }, []);
 
-  // 2. Subscribe to non-blocking paginated Firestore sync whenever userId changes
+  // 2. Subscribe to non-blocking paginated Firestore sync & user quota whenever userId changes
   useEffect(() => {
     if (!userId) return;
     const unsubscribe = subscribeToDocuments(
@@ -65,8 +79,14 @@ export const App: React.FC = () => {
         setIsSyncing(progress.isSyncing);
       }
     );
+    const unsubQuota = subscribeToUserQuota(userId, (q) => {
+      setQuotaInfo(q);
+    });
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      unsubQuota();
+    };
   }, [userId]);
 
   const handleDocumentAdded = (newDoc: DocumentEntity) => {
@@ -84,6 +104,7 @@ export const App: React.FC = () => {
         userId={userId}
         isAnonymous={isAnonymous}
         userEmail={userEmail}
+        userDisplayName={userDisplayName}
         userPhotoUrl={userPhotoUrl}
         onLoginGoogle={async () => {
           const user = await loginWithGoogle();
@@ -91,13 +112,41 @@ export const App: React.FC = () => {
             setUserId(user.uid);
             setIsAnonymous(user.isAnonymous);
             setUserEmail(user.email);
+            setUserDisplayName(user.displayName);
             setUserPhotoUrl(user.photoURL);
+            if (!user.isAnonymous) {
+              setSignInWelcome({
+                name: user.displayName || 'Google User',
+                email: user.email || ''
+              });
+            }
           }
         }}
         onLogout={async () => {
           await logoutUser();
+          setSignInWelcome(null);
         }}
       />
+
+      {signInWelcome && (
+        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-3">
+          <div className="bg-emerald-950/50 border border-emerald-500/40 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-200 shadow-lg">
+            <div className="flex items-center space-x-2.5">
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+              <div>
+                <strong className="text-white">Signed in as {signInWelcome.name}</strong>
+                {signInWelcome.email && <span className="text-emerald-300 ml-1.5">({signInWelcome.email})</span>}
+                <span className="block text-[11px] text-emerald-200/80">
+                  Your Smart Vault is connected and syncing{quotaInfo.quotaMaxDocs ? ` (Plan Quota: ${quotaInfo.quotaMaxDocs.toLocaleString()} docs)` : ''}.
+                </span>
+              </div>
+            </div>
+            <button onClick={() => setSignInWelcome(null)} className="text-emerald-300 hover:text-white p-1" aria-label="Dismiss welcome">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6">
@@ -122,7 +171,15 @@ export const App: React.FC = () => {
             userId={userId}
             isAnonymous={isAnonymous}
             userEmail={userEmail}
+            userDisplayName={userDisplayName}
+            userPhotoUrl={userPhotoUrl}
             totalDocs={documents.length}
+            quotaMaxDocs={quotaInfo.quotaMaxDocs}
+            activeTier={quotaInfo.activeTier}
+            onLogout={async () => {
+              await logoutUser();
+              setSignInWelcome(null);
+            }}
           />
         )}
       </main>

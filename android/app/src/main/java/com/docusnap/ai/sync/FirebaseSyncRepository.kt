@@ -53,20 +53,37 @@ class FirebaseSyncRepository(
     }
 
     /**
-     * Signs in anonymously for zero-friction onboarding.
+     * Signs in anonymously for zero-friction onboarding without crashing if disabled/restricted.
      */
     suspend fun ensureAuthenticated(): String = withContext(Dispatchers.IO) {
         val current = auth.currentUser
         if (current != null) {
             return@withContext current.uid
         }
-        val result = auth.signInAnonymously().await()
-        result.user?.uid ?: throw IllegalStateException("Failed to authenticate with Firebase")
+        return@withContext try {
+            val result = auth.signInAnonymously().await()
+            result.user?.uid ?: ""
+        } catch (e: Exception) {
+            android.util.Log.w("DocuSnapSync", "Anonymous auth skipped (${e.message}). Waiting for Google Sign-In.")
+            ""
+        }
+    }
+
+    private fun getEffectiveMaxQuota(): Int {
+        return try {
+            val billing = com.docusnap.ai.billing.BillingManager.getInstance(context)
+            maxOf(
+                billing.activeTier.value.maxDocuments,
+                com.docusnap.ai.billing.OneTimeSku.maxDocsForAmount(billing.lifetimeAmountUsd.value)
+            )
+        } catch (_: Exception) {
+            500
+        }
     }
 
     /**
      * Links anonymous account or signs in with Google ID Token.
-     * Guarantees all documents are synchronized to Firestore for WhatsApp Web-style desktop access.
+     * Guarantees all documents (up to user's Smart Vault quota) are synchronized to Firestore for Web/iOS access.
      */
     suspend fun signInOrLinkWithGoogle(idToken: String): Result<com.google.firebase.auth.FirebaseUser> = withContext(Dispatchers.IO) {
         try {
@@ -85,13 +102,19 @@ class FirebaseSyncRepository(
                 signInResult.user ?: throw IllegalStateException("Google sign in failed")
             }
 
-            // Sync user profile & device info
+            _currentUserFlow.value = user
+            val maxQuota = getEffectiveMaxQuota()
+            val billing = com.docusnap.ai.billing.BillingManager.getInstance(context)
+
+            // Sync user profile, device info, and Smart Vault quota
             val profile = hashMapOf(
                 "uid" to user.uid,
                 "email" to (user.email ?: ""),
                 "displayName" to (user.displayName ?: ""),
                 "photoUrl" to (user.photoUrl?.toString() ?: ""),
-                "lastDevice" to "Android (${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL})",
+                "lastDevice" to "Mobile (${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL})",
+                "quotaMaxDocs" to maxQuota,
+                "activeTier" to billing.activeTier.value.title,
                 "lastActive" to System.currentTimeMillis()
             )
             try {
@@ -101,7 +124,11 @@ class FirebaseSyncRepository(
             }
 
             listenToRemoteChanges(user.uid)
-            syncAllLocalDocuments()
+            listenToMediaRequests(user.uid)
+            // Force-sync up to quota on Google Sign-In so new Gmail accounts receive all eligible docs immediately
+            scope.launch {
+                syncAllLocalDocuments(forceResyncAll = true)
+            }
 
             Result.success(user)
         } catch (e: Exception) {
@@ -111,22 +138,43 @@ class FirebaseSyncRepository(
     }
 
     /**
-     * Syncs all local documents to Firestore in fast, lightweight batches.
-     * ZERO HEAVY IMAGE UPLOADS: Only OCR text, tags, and metadata are sent so it completes in seconds with 0 mobile data waste!
+     * Syncs local documents to Firestore in fast, lightweight batches, strictly respecting Smart Vault quota.
      */
-    suspend fun syncAllLocalDocuments() = withContext(Dispatchers.IO) {
+    suspend fun syncAllLocalDocuments(forceResyncAll: Boolean = false) = withContext(Dispatchers.IO) {
         val uid = auth.currentUser?.uid ?: ensureAuthenticated()
+        if (uid.isBlank()) {
+            android.util.Log.w("DocuSnapSync", "syncAllLocalDocuments skipped: user not authenticated.")
+            return@withContext
+        }
         try {
-            // ONLY fetch documents that are pending sync to prevent exhausting Firestore daily quota
-            val unsyncedDocs = documentDao.getDocumentsBySyncStatus(DocumentEntity.SYNC_STATUS_PENDING_SYNC)
-            if (unsyncedDocs.isEmpty()) {
-                android.util.Log.d("DocuSnapSync", "All documents already synced to cloud. Zero quota consumed.")
+            val maxQuota = getEffectiveMaxQuota()
+            val docsToSync = if (forceResyncAll) {
+                documentDao.getRecentDocumentsOnce(maxQuota)
+            } else {
+                val pending = documentDao.getDocumentsBySyncStatus(DocumentEntity.SYNC_STATUS_PENDING_SYNC)
+                pending.take(maxQuota)
+            }
+
+            // Keep quota metadata synchronized with Web Vault
+            try {
+                firestore.collection("users").document(uid).set(
+                    mapOf(
+                        "quotaMaxDocs" to maxQuota,
+                        "syncedDocsCount" to minOf(documentDao.getTotalCount(), maxQuota),
+                        "lastActive" to System.currentTimeMillis()
+                    ),
+                    SetOptions.merge()
+                ).await()
+            } catch (_: Exception) {}
+
+            if (docsToSync.isEmpty()) {
+                android.util.Log.d("DocuSnapSync", "All eligible documents already synced to cloud.")
                 return@withContext
             }
-            android.util.Log.d("DocuSnapSync", "Starting fast text batch sync of ${unsyncedDocs.size} unsynced documents for user: $uid")
+            android.util.Log.d("DocuSnapSync", "Starting fast text batch sync of ${docsToSync.size} documents (quota=$maxQuota) for user: $uid")
             
-            // Fast text metadata sync in chunks of 50 via WriteBatch (< 1-2 seconds total!)
-            for (chunk in unsyncedDocs.chunked(50)) {
+            // Fast text metadata sync in chunks of 50 via WriteBatch
+            for (chunk in docsToSync.chunked(50)) {
                 val batch = firestore.batch()
                 for (doc in chunk) {
                     val docRef = firestore.collection("users")
@@ -173,6 +221,10 @@ class FirebaseSyncRepository(
      */
     suspend fun syncBatchDocuments(documents: List<DocumentEntity>) = withContext(Dispatchers.IO) {
         val uid = auth.currentUser?.uid ?: ensureAuthenticated()
+        if (uid.isBlank()) return@withContext
+        val maxQuota = getEffectiveMaxQuota()
+        val currentTotal = documentDao.getTotalCount()
+        if (currentTotal > maxQuota && documents.size > maxQuota) return@withContext
         try {
             for (chunk in documents.chunked(50)) {
                 val batch = firestore.batch()
@@ -220,6 +272,7 @@ class FirebaseSyncRepository(
      */
     suspend fun syncDocument(document: DocumentEntity): Unit = withContext(Dispatchers.IO) {
         val uid = auth.currentUser?.uid ?: ensureAuthenticated()
+        if (uid.isBlank()) return@withContext
         val docId = document.id
 
         try {

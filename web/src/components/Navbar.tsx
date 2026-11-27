@@ -8,6 +8,7 @@ interface Props {
   userId: string;
   isAnonymous: boolean;
   userEmail: string | null;
+  userDisplayName?: string | null;
   userPhotoUrl?: string | null;
   onLoginGoogle: () => void;
   onLogout: () => void;
@@ -20,6 +21,7 @@ export const Navbar: React.FC<Props> = ({
   userId,
   isAnonymous,
   userEmail,
+  userDisplayName,
   userPhotoUrl,
   onLoginGoogle,
   onLogout
@@ -140,26 +142,27 @@ export const Navbar: React.FC<Props> = ({
                 <span className="absolute bottom-0 right-0 w-2 h-2 bg-emerald-400 border border-[#0B0F19] rounded-full" />
               </div>
 
-              {/* Truncated Email Display */}
-              <div className="flex flex-col text-left max-w-[130px] sm:max-w-[160px]">
-                <span className="text-[10px] text-emerald-400 font-semibold tracking-wide uppercase leading-tight">
-                  Google Sync
+              {/* Truncated Name & Email Display */}
+              <div className="flex flex-col text-left max-w-[120px] sm:max-w-[155px]">
+                <span className="text-[11px] text-white font-semibold truncate leading-tight">
+                  {userDisplayName || 'Google Sync'}
                 </span>
-                <span className="text-xs text-gray-200 font-medium truncate">
+                <span className="text-[10px] text-emerald-400 font-medium truncate">
                   {userEmail}
                 </span>
               </div>
 
-              {/* Log Out Action */}
+              {/* Clearly Labeled Logout Action */}
               <button
                 onClick={(e) => {
                   e.stopPropagation();
                   onLogout();
                 }}
-                className="ml-1 text-gray-400 hover:text-red-400 hover:bg-red-500/10 p-1.5 rounded-lg transition-all"
-                title="Log Out / Disconnect"
+                className="ml-1 text-red-300 hover:text-white bg-red-500/10 hover:bg-red-500/30 border border-red-500/30 px-2 py-1 rounded-lg transition-all flex items-center space-x-1 text-[11px] font-semibold"
+                title="Logout of Google Account"
               >
-                <LogOut className="w-4 h-4" />
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Logout</span>
               </button>
 
               {/* Hover Tooltip Popup showing Full Email */}

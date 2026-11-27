@@ -256,7 +256,7 @@ class DocuSnapViewModel(application: Application) : AndroidViewModel(application
 
     fun syncAllDocumentsToWeb(onComplete: () -> Unit = {}) {
         viewModelScope.launch {
-            syncRepo.syncAllLocalDocuments()
+            syncRepo.syncAllLocalDocuments(forceResyncAll = true)
             onComplete()
         }
     }
