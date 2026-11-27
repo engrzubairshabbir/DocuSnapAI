@@ -84,7 +84,7 @@ fun ConversationalSearchScreen(
         }
     }
 
-    // Direct Camera Capture
+    // Direct Camera Capture with One-Time Runtime Permission Check
     var cameraTempUri by remember { mutableStateOf<Uri?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -95,7 +95,7 @@ fun ConversationalSearchScreen(
         }
     }
 
-    fun launchCamera() {
+    fun startCameraCapture() {
         try {
             val file = File(context.cacheDir, "camera_snap_${System.currentTimeMillis()}.jpg")
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -103,6 +103,24 @@ fun ConversationalSearchScreen(
             cameraLauncher.launch(uri)
         } catch (e: Exception) {
             Toast.makeText(context, "Camera launch error: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startCameraCapture()
+        } else {
+            Toast.makeText(context, "Camera permission is required to snap document photos.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun launchCamera() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startCameraCapture()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
