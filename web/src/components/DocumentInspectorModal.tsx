@@ -46,6 +46,30 @@ export const DocumentInspectorModal: React.FC<Props> = ({
       getFullBlob(document.id).then((blobUrl) => {
         if (active && blobUrl) {
           setResolvedImageUrl(blobUrl);
+        } else if (active && !document.cloud_storage_url && auth.currentUser) {
+          // Auto-request high-res photo from phone when opening a synced document
+          setFetchingFromPhone(true);
+          const unsub = requestMediaFromPhone(auth.currentUser.uid, document.id, (url, err) => {
+            if (!active) return;
+            setFetchingFromPhone(false);
+            if (url) {
+              setResolvedImageUrl(url);
+              onUpdate?.({ ...document, cloud_storage_url: url });
+            } else if (err) {
+              setFetchError(err);
+            }
+          });
+          setTimeout(() => {
+            if (!active) return;
+            setFetchingFromPhone((f) => {
+              if (f) {
+                setFetchError('Phone is currently offline or in background. Open DocuSnap on your phone and tap Retry.');
+                return false;
+              }
+              return false;
+            });
+            unsub();
+          }, 25000);
         }
       });
     }
@@ -256,14 +280,16 @@ export const DocumentInspectorModal: React.FC<Props> = ({
                   </div>
                   <div>
                     <span className="text-xs font-bold text-gray-200">
-                      Hi-Res Image on Android Phone
+                      Hi-Res Image on Your Phone
                     </span>
                     <p className="text-[11px] text-gray-400 max-w-xs mt-1">
-                      OCR text is fully indexed. Tap below to fetch the original photo from your mobile phone.
+                      OCR text is fully indexed. Keep DocuSnap open on your phone (iPhone PWA or Android) to fetch the original photo.
                     </p>
                   </div>
                   {fetchError && (
-                    <span className="text-[11px] text-red-400 max-w-xs">{fetchError}</span>
+                    <div className="bg-amber-950/40 border border-amber-500/30 rounded-xl px-3 py-2 text-[11px] text-amber-200 max-w-xs">
+                      {fetchError}
+                    </div>
                   )}
                   <button
                     onClick={handleFetchFromPhone}
@@ -278,7 +304,7 @@ export const DocumentInspectorModal: React.FC<Props> = ({
                     ) : (
                       <>
                         <Download className="w-3.5 h-3.5" />
-                        <span>Retrieve Full Image from Phone</span>
+                        <span>{fetchError ? 'Retry Fetch from Phone' : 'Retrieve Full Image from Phone'}</span>
                       </>
                     )}
                   </button>

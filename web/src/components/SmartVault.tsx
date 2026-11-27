@@ -174,7 +174,7 @@ export const SmartVault: React.FC<Props> = ({ documents, isSyncing = false, onSe
         <div className="text-center py-16 bg-[#111827]/40 border border-gray-800 rounded-2xl">
           <FileText className="w-12 h-12 mx-auto text-gray-600 mb-3" />
           <p className="text-gray-400 font-medium text-sm">No documents found in this category</p>
-          <p className="text-gray-600 text-xs mt-1">Upload a photo or sync from your Android device</p>
+          <p className="text-gray-600 text-xs mt-1">Upload a photo or sync from your iPhone or Android device</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

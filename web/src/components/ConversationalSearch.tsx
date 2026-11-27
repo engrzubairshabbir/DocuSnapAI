@@ -41,7 +41,23 @@ const LazySearchThumb: React.FC<{ doc: DocumentEntity }> = ({ doc }) => {
       />
     );
   }
-  return <FileText className="w-7 h-7 text-blue-400" />;
+  const badgeColor =
+    doc.document_type === 'Medical Prescription'
+      ? 'from-emerald-900/60 to-emerald-950/90 text-emerald-300 border-emerald-500/30'
+      : doc.document_type === 'Expense Receipt'
+      ? 'from-amber-900/60 to-amber-950/90 text-amber-300 border-amber-500/30'
+      : doc.document_type === 'Utility Bill'
+      ? 'from-blue-900/60 to-blue-950/90 text-blue-300 border-blue-500/30'
+      : 'from-cyan-900/50 to-slate-900 text-cyan-300 border-cyan-500/30';
+
+  return (
+    <div className={`w-full h-full bg-gradient-to-br ${badgeColor} flex flex-col items-center justify-center p-1 text-center`}>
+      <FileText className="w-5 h-5 mb-0.5 opacity-90" />
+      <span className="text-[8px] font-bold uppercase tracking-tight leading-none line-clamp-1">
+        {doc.document_type.split(' ')[0]}
+      </span>
+    </div>
+  );
 };
 
 export const ConversationalSearch: React.FC<Props> = ({ documents, isSyncing = false, onSelectDocument }) => {

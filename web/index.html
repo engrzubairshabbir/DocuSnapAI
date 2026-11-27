@@ -4,19 +4,97 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="./favicon.png" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>DocuSnap AI: Bill & Rx Finder</title>
-    <meta name="description" content="AI document vault: Auto-find prescriptions, bills & receipts from your gallery." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+    <title>DocuSnap AI: Bill &amp; Rx Finder — Search Receipts, Prescriptions &amp; Photos by Text (iPhone &amp; Android)</title>
+    <meta name="description" content="DocuSnap AI is the fastest AI document vault and photo OCR search app for iPhone (PWA), Android, and Web. Instantly find medical prescriptions, utility bills, receipts, and bank slips among 20,000+ photos by searching any word." />
+    <meta name="keywords" content="DocuSnap AI, DocuSnap, AI receipt scanner, prescription finder, search photos by text, OCR document vault, iPhone document scanner PWA, Android bill finder, medical prescription organizer, utility bill tracker" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <link rel="canonical" href="https://docusnap.consultways.com/" />
 
-    <!-- iOS Safari Native Integration -->
+    <!-- Open Graph / Social & AI Discovery -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="DocuSnap AI" />
+    <meta property="og:title" content="DocuSnap AI: Bill &amp; Rx Finder — AI Receipt, Prescription &amp; Photo OCR Vault" />
+    <meta property="og:description" content="Find any receipt, medical prescription, or bill in seconds across 20,000+ gallery photos. Works on iPhone (Safari/Chrome PWA), Android (Google Play), and Desktop." />
+    <meta property="og:url" content="https://docusnap.consultways.com/" />
+    <meta property="og:image" content="https://docusnap.consultways.com/og-image.jpg" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="DocuSnap AI: Bill &amp; Rx Finder (iPhone PWA &amp; Android)" />
+    <meta name="twitter:description" content="Search all your receipts, prescriptions, utility bills &amp; screenshots by any word using AI OCR." />
+    <meta name="twitter:image" content="https://docusnap.consultways.com/og-image.jpg" />
+
+    <!-- iOS Safari & Chrome PWA Native Integration -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="DocuSnap" />
+    <meta name="apple-mobile-web-app-title" content="DocuSnap AI" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#111827" />
 
     <!-- PWA Manifest -->
     <link rel="manifest" href="./manifest.json" />
+
+    <!-- Structured Data for Google Search, Rich Results & AI Overviews -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "name": "DocuSnap AI: Bill & Rx Finder",
+            "alternateName": ["DocuSnap", "DocuSnap AI PWA"],
+            "url": "https://docusnap.consultways.com/",
+            "applicationCategory": "ProductivityApplication",
+            "operatingSystem": "iOS, Android, Windows, macOS, Web",
+            "browserRequirements": "Requires JavaScript. Works as an installable PWA on iPhone Safari, iPhone Chrome, and Desktop.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "description": "AI-powered document vault and OCR search engine that finds medical prescriptions, utility bills, expense receipts, and bank slips from your phone gallery in seconds.",
+            "publisher": {
+              "@type": "Organization",
+              "name": "ConsultWays",
+              "url": "https://consultways.com"
+            },
+            "sameAs": [
+              "https://play.google.com/store/apps/details?id=com.docusnap.ai"
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How do I use DocuSnap AI on iPhone (iOS)?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Open docusnap.consultways.com in iPhone Safari or Chrome, tap Share, and select Add to Home Screen to install DocuSnap AI as a full-screen iPhone app with offline Smart Vault and camera OCR."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can DocuSnap AI search thousands of receipts and medical prescriptions?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. DocuSnap AI indexes OCR text, medicine names, doctor names, dates, and total amounts across 20,000+ documents and lets you search in any language using Ask AI or Smart Vault."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is DocuSnap AI available on Android and Web?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. DocuSnap AI is available on Google Play for Android and at docusnap.consultways.com as a cross-platform PWA for iPhone, iPad, and Desktop."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -29,7 +107,12 @@
   </head>
   <body class="bg-[#0B0F19] text-gray-100 min-h-screen selection:bg-blue-500 selection:text-white font-['Inter',sans-serif]">
     <div id="root"></div>
+    <noscript>
+      <main style="max-width:720px;margin:40px auto;padding:20px;font-family:sans-serif;color:#e5e7eb;">
+        <h1>DocuSnap AI: Bill &amp; Rx Finder</h1>
+        <p>Search receipts, medical prescriptions, utility bills, and bank slips from your iPhone or Android gallery in seconds using AI OCR.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

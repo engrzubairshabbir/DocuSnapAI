@@ -66,14 +66,14 @@ export const CloudSyncView: React.FC<Props> = ({ userId, isAnonymous, userEmail,
           <div className="flex items-start space-x-3 p-3 bg-[#1F2937]/40 rounded-xl border border-gray-700/40">
             <Smartphone className="w-5 h-5 text-blue-400 flex-shrink-0 mt-0.5" />
             <div>
-              <strong className="text-white">Native Android App:</strong> Runs zero-click background gallery observer via WorkManager, extracts text with local ML Kit, reasons with Gemini, and writes to SQLite FTS5 + Firestore.
+              <strong className="text-white">iPhone PWA &amp; Android App:</strong> Capture or auto-scan bills, prescriptions, and receipts on iPhone (Safari/Chrome PWA) or Android (ML Kit + WorkManager) with instant cloud indexing.
             </div>
           </div>
 
           <div className="flex items-start space-x-3 p-3 bg-[#1F2937]/40 rounded-xl border border-gray-700/40">
             <Monitor className="w-5 h-5 text-cyan-400 flex-shrink-0 mt-0.5" />
             <div>
-              <strong className="text-white">Web / iOS PWA:</strong> Listens via real-time Firestore snapshots. Documents captured on your Android phone appear on your iPhone Safari / Desktop browser immediately.
+              <strong className="text-white">Cross-Device Smart Vault:</strong> Listens via real-time Firestore sync. Documents captured on your phone appear on iPhone, Android, and Desktop browsers immediately.
             </div>
           </div>
 

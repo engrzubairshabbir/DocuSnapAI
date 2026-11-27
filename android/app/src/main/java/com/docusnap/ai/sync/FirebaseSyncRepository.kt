@@ -133,7 +133,8 @@ class FirebaseSyncRepository(
                         .document(uid)
                         .collection("documents")
                         .document(doc.id)
-                    val docData = hashMapOf(
+                    val thumbUrl = loadCompactThumbnailDataUrl(doc.id)
+                    val docData = hashMapOf<String, Any>(
                         "id" to doc.id,
                         "file_hash" to doc.fileHash,
                         "cloud_storage_url" to (doc.cloudStorageUrl ?: ""),
@@ -147,6 +148,9 @@ class FirebaseSyncRepository(
                         "timestamp" to doc.timestamp,
                         "sync_status" to DocumentEntity.SYNC_STATUS_SYNCED
                     )
+                    if (!thumbUrl.isNullOrBlank()) {
+                        docData["thumbnail_url"] = thumbUrl
+                    }
                     batch.set(docRef, docData, SetOptions.merge())
                 }
                 batch.commit().await()
@@ -177,7 +181,8 @@ class FirebaseSyncRepository(
                         .document(uid)
                         .collection("documents")
                         .document(doc.id)
-                    val docData = hashMapOf(
+                    val thumbUrl = loadCompactThumbnailDataUrl(doc.id)
+                    val docData = hashMapOf<String, Any>(
                         "id" to doc.id,
                         "file_hash" to doc.fileHash,
                         "cloud_storage_url" to (doc.cloudStorageUrl ?: ""),
@@ -191,6 +196,9 @@ class FirebaseSyncRepository(
                         "timestamp" to doc.timestamp,
                         "sync_status" to DocumentEntity.SYNC_STATUS_SYNCED
                     )
+                    if (!thumbUrl.isNullOrBlank()) {
+                        docData["thumbnail_url"] = thumbUrl
+                    }
                     batch.set(docRef, docData, SetOptions.merge())
                 }
                 batch.commit().await()
@@ -292,6 +300,20 @@ class FirebaseSyncRepository(
                     }
                 }
             }
+    }
+
+    private fun loadCompactThumbnailDataUrl(docId: String): String? {
+        val thumbFile = java.io.File(context.filesDir, "vault_thumbs/$docId.webp")
+        if (thumbFile.exists() && thumbFile.length() in 1..16384) {
+            return try {
+                val bytes = thumbFile.readBytes()
+                val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                "data:image/webp;base64,$base64"
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return null
     }
 
     private fun loadFullOrThumbnailDataUrl(doc: DocumentEntity): String? {

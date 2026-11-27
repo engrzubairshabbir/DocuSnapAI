@@ -1,0 +1,16 @@
+# DocuSnap AI: Bill & Rx Finder
+> Official AI Document Vault, Receipt Scanner, Prescription Finder & Photo OCR Search Engine for iPhone (iOS PWA), Android, and Desktop Web.
+
+## Canonical URL
+https://docusnap.consultways.com/
+
+## What DocuSnap AI Does
+- **Instant Photo & Screenshot Search:** Search 20,000+ gallery photos, receipts, utility bills, bank slips, and medical prescriptions by any remembered word, medicine name, doctor, or amount.
+- **Cross-Platform (iPhone PWA + Android App + Web):** Works natively on iPhone via Safari/Chrome Progressive Web App (Add to Home Screen) and on Android via Google Play (`com.docusnap.ai`), synced in real time via Google Sign-In.
+- **Multilingual AI OCR & Reasoning:** Extracts and searches text in English, Japanese, Arabic, Urdu, Hindi, Spanish, Korean, and more.
+- **Privacy-First Architecture:** On-device OCR indexing with isolated per-user encrypted cloud vault storage.
+
+## Links
+- Web & iPhone PWA: https://docusnap.consultways.com/
+- Google Play Store (Android): https://play.google.com/store/apps/details?id=com.docusnap.ai
+- Privacy Policy: https://docusnap.consultways.com/privacy.html
